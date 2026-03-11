@@ -45,6 +45,8 @@ Optional env:
 - `GT_TOWN_ROOT` — Gastown workspace root (default: `/home/gastown/gt`)
 - `GT_BIN` — path to `gt` binary (default: `/home/gastown/.local/bin/gt`)
 - `BD_BIN` — path to `bd` binary (default: `/home/gastown/.local/bin/bd`)
+- `WATCH_FILE` — path to watch state file (default: `/home/gastown/.config/immorten-joe/watchlist.json`)
+- `WATCH_INTERVAL_MS` — poll interval for bead updates (default: `60000`)
 
 ## Run locally
 
@@ -56,3 +58,13 @@ npm start
 ## Systemd
 
 Service unit: `immorten-joe.service`
+
+
+### Auto notifications
+
+When you run `/sling ...`, Immorten Joe now auto-watches that bead and posts updates when:
+
+- the bead is **closed** (done)
+- the bead gets a failure-like label (`failed`, `error`, `blocked`, `stuck`)
+
+Updates are posted in the same channel (with DM fallback).

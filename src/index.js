@@ -20,6 +20,8 @@ const ADMIN_IDS = (process.env.BOT_ADMIN_IDS || DEFAULT_ADMIN)
 const GT_ROOT = process.env.GT_TOWN_ROOT || '/home/gastown/gt';
 const GT_BIN = process.env.GT_BIN || '/home/gastown/.local/bin/gt';
 const BD_BIN = process.env.BD_BIN || '/home/gastown/.local/bin/bd';
+const WATCH_FILE = process.env.WATCH_FILE || '/home/gastown/.config/immorten-joe/watchlist.json';
+const WATCH_INTERVAL_MS = Number(process.env.WATCH_INTERVAL_MS || 60000);
 
 function tokenFromSources() {
   if (process.env.DISCORD_BOT_TOKEN && process.env.DISCORD_BOT_TOKEN.trim()) {
@@ -126,6 +128,169 @@ function parseIssueList(raw) {
     .map((s) => s.trim())
     .filter(Boolean)
     .slice(0, 25);
+}
+
+
+function ensureWatchDir() {
+  fs.mkdirSync(path.dirname(WATCH_FILE), { recursive: true });
+}
+
+function loadWatchState() {
+  ensureWatchDir();
+  if (!fs.existsSync(WATCH_FILE)) return { watches: [] };
+  try {
+    const parsed = JSON.parse(fs.readFileSync(WATCH_FILE, 'utf8'));
+    if (!parsed || !Array.isArray(parsed.watches)) return { watches: [] };
+    return parsed;
+  } catch {
+    return { watches: [] };
+  }
+}
+
+function saveWatchState(state) {
+  ensureWatchDir();
+  fs.writeFileSync(WATCH_FILE, JSON.stringify(state, null, 2));
+}
+
+function upsertWatch(watch) {
+  const state = loadWatchState();
+  const idx = state.watches.findIndex((w) => w.beadId === watch.beadId);
+  const base = {
+    beadId: watch.beadId,
+    rig: watch.rig || '',
+    requestedBy: watch.requestedBy,
+    channelId: watch.channelId,
+    guildId: watch.guildId || null,
+    startedAt: new Date().toISOString(),
+    lastStatus: null,
+    notifiedFail: false,
+  };
+
+  if (idx >= 0) {
+    state.watches[idx] = { ...state.watches[idx], ...base };
+  } else {
+    state.watches.push(base);
+  }
+  saveWatchState(state);
+}
+
+function removeWatch(beadId) {
+  const state = loadWatchState();
+  state.watches = state.watches.filter((w) => w.beadId !== beadId);
+  saveWatchState(state);
+}
+
+function parseIssueFromJson(output) {
+  try {
+    const data = JSON.parse(output);
+    if (Array.isArray(data)) return data[0] || null;
+    if (data && data.id) return data;
+    if (data && data.issue && data.issue.id) return data.issue;
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function detectFailureLabel(labels) {
+  const list = Array.isArray(labels) ? labels : [];
+  for (const label of list) {
+    const l = String(label).toLowerCase();
+    if (l.includes('failed') || l.includes('error') || l.includes('blocked') || l.includes('stuck')) {
+      return label;
+    }
+  }
+  return null;
+}
+
+async function sendWatchUpdate(client, watch, text) {
+  const mention = watch.requestedBy ? `<@${watch.requestedBy}> ` : '';
+  const message = `${mention}${text}`;
+
+  try {
+    const channel = await client.channels.fetch(watch.channelId);
+    if (channel && channel.send) {
+      await channel.send({ content: message });
+      return;
+    }
+  } catch (err) {
+    console.error('[immorten-joe] watch channel send failed:', err.message);
+  }
+
+  try {
+    if (watch.requestedBy) {
+      const user = await client.users.fetch(watch.requestedBy);
+      await user.send(message);
+    }
+  } catch (err) {
+    console.error('[immorten-joe] watch DM fallback failed:', err.message);
+  }
+}
+
+let watchPollInFlight = false;
+
+async function pollWatchedBeads(client) {
+  if (watchPollInFlight) return;
+  watchPollInFlight = true;
+
+  try {
+    const state = loadWatchState();
+    if (!state.watches.length) return;
+
+    let changed = false;
+    const remaining = [];
+
+    for (const watch of state.watches) {
+      let issue = null;
+      try {
+        const out = await runGt(['show', watch.beadId, '--json'], 25000);
+        issue = parseIssueFromJson(out);
+      } catch {
+        try {
+          const out = await runBd(['show', watch.beadId, '--json'], 25000);
+          issue = parseIssueFromJson(out);
+        } catch {
+          issue = null;
+        }
+      }
+
+      if (!issue) {
+        remaining.push(watch);
+        continue;
+      }
+
+      const status = String(issue.status || '').toLowerCase();
+      const title = issue.title || watch.beadId;
+      const failureLabel = detectFailureLabel(issue.labels || []);
+
+      if (status && status !== watch.lastStatus) {
+        watch.lastStatus = status;
+        changed = true;
+      }
+
+      if (status === 'closed') {
+        await sendWatchUpdate(client, watch, `✅ **${watch.beadId}** is done: **${title}**`);
+        changed = true;
+        continue;
+      }
+
+      if (failureLabel && !watch.notifiedFail) {
+        await sendWatchUpdate(client, watch, `⚠️ **${watch.beadId}** may need attention (${failureLabel}): **${title}**`);
+        watch.notifiedFail = true;
+        changed = true;
+      }
+
+      remaining.push(watch);
+    }
+
+    if (changed || remaining.length !== state.watches.length) {
+      saveWatchState({ watches: remaining });
+    }
+  } catch (err) {
+    console.error('[immorten-joe] watch poll error:', err.message);
+  } finally {
+    watchPollInFlight = false;
+  }
 }
 
 async function syncCommands(token, clientId, guildId) {
@@ -241,6 +406,7 @@ async function runGtInteraction(interaction) {
   let args = [];
   let timeout = 45000;
   let runner = 'gt';
+  let watchBead = null;
 
   switch (name) {
     case 'doctor': {
@@ -347,6 +513,7 @@ async function runGtInteraction(interaction) {
       validateSimpleName(rig, 'rig name');
       args = ['sling', bead, rig];
       if (agent) args.push('--agent', agent);
+      watchBead = { beadId: bead, rig };
       timeout = 90000;
       break;
     }
@@ -366,7 +533,7 @@ async function runGtInteraction(interaction) {
   }
 
   const output = runner === 'bd' ? await runBd(args, timeout) : await runGt(args, timeout);
-  return { runner, args, output };
+  return { runner, args, output, watchBead };
 }
 
 async function main() {
@@ -380,6 +547,11 @@ async function main() {
     } catch (err) {
       console.error('[immorten-joe] Command sync failed:', err.message);
     }
+
+    await pollWatchedBeads(readyClient);
+    setInterval(() => {
+      pollWatchedBeads(readyClient);
+    }, WATCH_INTERVAL_MS);
   });
 
   client.on(Events.InteractionCreate, async (interaction) => {
@@ -408,8 +580,20 @@ async function main() {
       if (!requireAdmin(interaction)) return;
       await interaction.deferReply({ ephemeral: true });
       try {
-        const { runner, args, output } = await runGtInteraction(interaction);
+        const { runner, args, output, watchBead } = await runGtInteraction(interaction);
         await sendChunkedCodeReply(interaction, `${runner} ${args.join(' ')}`, output);
+        if (interaction.commandName === 'sling' && watchBead) {
+          upsertWatch({
+            ...watchBead,
+            requestedBy: interaction.user.id,
+            channelId: interaction.channelId,
+            guildId: interaction.guildId || null,
+          });
+          await interaction.followUp({
+            content: `🔔 Watching **${watchBead.beadId}** for completion/failure updates.`,
+            ephemeral: true,
+          });
+        }
       } catch (err) {
         await interaction.editReply({ content: `❌ gt command failed: ${err.message}` });
       }
