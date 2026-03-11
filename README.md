@@ -5,34 +5,30 @@ Discord bot service running under the `gastown` user.
 ## Slash commands
 
 ### Basic
-
 - `/ping` — health check
 - `/status` — bot process runtime status
 
 ### Service (admin only)
-
 - `/service_status` — systemd status for immorten-joe
 - `/service_logs` — recent service logs
 - `/service_restart` — restart service
 
 ### Gastown (admin only)
-
-- `/gt_status`
-- `/gt_doctor [fix:true|false]`
-- `/gt_rig_list`
-- `/gt_rig_add name:<rig> repo:<github-url>`
-- `/gt_crew_add name:<crew> rig:<rig>`
-- `/gt_mayor_status`
-- `/gt_mayor_start [agent]`
-- `/gt_mayor_stop`
-- `/gt_agents`
-- `/gt_ready`
-- `/gt_trail`
-- `/gt_convoy_list`
-- `/gt_convoy_create title:<title> issues:<bead ids csv/space>`
-- `/gt_sling bead:<id> rig:<rig> [agent]`
-- `/gt_up`
-- `/gt_down`
+- `/doctor [fix]`
+- `/rig list`
+- `/rig add name repo`
+- `/crew add name rig`
+- `/mayor status`
+- `/mayor start [agent]`
+- `/mayor stop`
+- `/agents`
+- `/ready`
+- `/trail`
+- `/convoy list`
+- `/convoy create title issues [notify] [human]`
+- `/sling bread rig [agent]`
+- `/up`
+- `/down`
 
 ## Runtime setup
 

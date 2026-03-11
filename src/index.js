@@ -106,54 +106,73 @@ async function syncCommands(token, clientId, guildId) {
     new SlashCommandBuilder().setName('service_logs').setDescription('Show recent immorten-joe logs (admin only)'),
     new SlashCommandBuilder().setName('service_restart').setDescription('Restart immorten-joe service (admin only)'),
 
-    new SlashCommandBuilder().setName('gt_status').setDescription('Gastown status (admin only)'),
     new SlashCommandBuilder()
-      .setName('gt_doctor')
+      .setName('doctor')
       .setDescription('Run Gastown doctor (admin only)')
       .addBooleanOption((o) => o.setName('fix').setDescription('Run doctor with --fix').setRequired(false)),
 
-    new SlashCommandBuilder().setName('gt_rig_list').setDescription('List Gastown rigs (admin only)'),
     new SlashCommandBuilder()
-      .setName('gt_rig_add')
-      .setDescription('Add a rig: name + GitHub repo URL (admin only)')
-      .addStringOption((o) => o.setName('name').setDescription('Rig name').setRequired(true))
-      .addStringOption((o) => o.setName('repo').setDescription('GitHub repo URL').setRequired(true)),
+      .setName('rig')
+      .setDescription('Rig management (admin only)')
+      .addSubcommand((s) => s.setName('list').setDescription('List rigs'))
+      .addSubcommand((s) =>
+        s
+          .setName('add')
+          .setDescription('Add a rig')
+          .addStringOption((o) => o.setName('name').setDescription('Rig name').setRequired(true))
+          .addStringOption((o) => o.setName('repo').setDescription('GitHub repo URL').setRequired(true)),
+      ),
 
     new SlashCommandBuilder()
-      .setName('gt_crew_add')
-      .setDescription('Add a crew workspace (admin only)')
-      .addStringOption((o) => o.setName('name').setDescription('Crew name').setRequired(true))
-      .addStringOption((o) => o.setName('rig').setDescription('Rig name').setRequired(true)),
-
-    new SlashCommandBuilder().setName('gt_mayor_status').setDescription('Mayor status (admin only)'),
-    new SlashCommandBuilder()
-      .setName('gt_mayor_start')
-      .setDescription('Start Mayor session (admin only)')
-      .addStringOption((o) => o.setName('agent').setDescription('Optional agent (claude/codex/gemini/etc)').setRequired(false)),
-    new SlashCommandBuilder().setName('gt_mayor_stop').setDescription('Stop Mayor session (admin only)'),
-
-    new SlashCommandBuilder().setName('gt_agents').setDescription('List active Gastown agents (admin only)'),
-    new SlashCommandBuilder().setName('gt_ready').setDescription('Show ready work items (admin only)'),
-    new SlashCommandBuilder().setName('gt_trail').setDescription('Show recent agent activity (admin only)'),
-
-    new SlashCommandBuilder().setName('gt_convoy_list').setDescription('List convoys (admin only)'),
-    new SlashCommandBuilder()
-      .setName('gt_convoy_create')
-      .setDescription('Create convoy with bead IDs (admin only)')
-      .addStringOption((o) => o.setName('title').setDescription('Convoy title').setRequired(true))
-      .addStringOption((o) => o.setName('issues').setDescription('Bead IDs, comma or space separated').setRequired(true))
-      .addBooleanOption((o) => o.setName('notify').setDescription('Pass --notify').setRequired(false))
-      .addBooleanOption((o) => o.setName('human').setDescription('Pass --human').setRequired(false)),
+      .setName('crew')
+      .setDescription('Crew management (admin only)')
+      .addSubcommand((s) =>
+        s
+          .setName('add')
+          .setDescription('Add a crew workspace')
+          .addStringOption((o) => o.setName('name').setDescription('Crew name').setRequired(true))
+          .addStringOption((o) => o.setName('rig').setDescription('Rig name').setRequired(true)),
+      ),
 
     new SlashCommandBuilder()
-      .setName('gt_sling')
+      .setName('mayor')
+      .setDescription('Mayor management (admin only)')
+      .addSubcommand((s) => s.setName('status').setDescription('Mayor status'))
+      .addSubcommand((s) =>
+        s
+          .setName('start')
+          .setDescription('Start Mayor session')
+          .addStringOption((o) => o.setName('agent').setDescription('Optional agent (claude/codex/gemini/etc)').setRequired(false)),
+      )
+      .addSubcommand((s) => s.setName('stop').setDescription('Stop Mayor session')),
+
+    new SlashCommandBuilder().setName('agents').setDescription('List active Gastown agents (admin only)'),
+    new SlashCommandBuilder().setName('ready').setDescription('Show ready work items (admin only)'),
+    new SlashCommandBuilder().setName('trail').setDescription('Show recent agent activity (admin only)'),
+
+    new SlashCommandBuilder()
+      .setName('convoy')
+      .setDescription('Convoy management (admin only)')
+      .addSubcommand((s) => s.setName('list').setDescription('List convoys'))
+      .addSubcommand((s) =>
+        s
+          .setName('create')
+          .setDescription('Create convoy with bead IDs')
+          .addStringOption((o) => o.setName('title').setDescription('Convoy title').setRequired(true))
+          .addStringOption((o) => o.setName('issues').setDescription('Bead IDs, comma or space separated').setRequired(true))
+          .addBooleanOption((o) => o.setName('notify').setDescription('Pass --notify').setRequired(false))
+          .addBooleanOption((o) => o.setName('human').setDescription('Pass --human').setRequired(false)),
+      ),
+
+    new SlashCommandBuilder()
+      .setName('sling')
       .setDescription('Assign a bead to a rig/agent (admin only)')
-      .addStringOption((o) => o.setName('bead').setDescription('Bead ID (e.g. gt-abc12)').setRequired(true))
+      .addStringOption((o) => o.setName('bread').setDescription('Bead ID (e.g. gt-abc12)').setRequired(true))
       .addStringOption((o) => o.setName('rig').setDescription('Rig name').setRequired(true))
       .addStringOption((o) => o.setName('agent').setDescription('Optional agent override').setRequired(false)),
 
-    new SlashCommandBuilder().setName('gt_up').setDescription('Start Gastown services (admin only)'),
-    new SlashCommandBuilder().setName('gt_down').setDescription('Stop Gastown services (admin only)'),
+    new SlashCommandBuilder().setName('up').setDescription('Start Gastown services (admin only)'),
+    new SlashCommandBuilder().setName('down').setDescription('Stop Gastown services (admin only)'),
   ].map((c) => c.toJSON());
 
   const rest = new REST({ version: '10' }).setToken(token);
@@ -173,11 +192,7 @@ async function runGtInteraction(interaction) {
   let timeout = 45000;
 
   switch (name) {
-    case 'gt_status':
-      args = ['status'];
-      break;
-
-    case 'gt_doctor': {
+    case 'doctor': {
       const fix = interaction.options.getBoolean('fix') || false;
       args = ['doctor'];
       if (fix) {
@@ -187,78 +202,82 @@ async function runGtInteraction(interaction) {
       break;
     }
 
-    case 'gt_rig_list':
-      args = ['rig', 'list'];
-      break;
-
-    case 'gt_rig_add': {
-      const rig = interaction.options.getString('name', true).trim();
-      const repo = interaction.options.getString('repo', true).trim();
-      validateSimpleName(rig, 'rig name');
-      validateRepoUrl(repo);
-      args = ['rig', 'add', rig, repo];
-      timeout = 90000;
-      break;
-    }
-
-    case 'gt_crew_add': {
-      const crew = interaction.options.getString('name', true).trim();
-      const rig = interaction.options.getString('rig', true).trim();
-      validateSimpleName(crew, 'crew name');
-      validateSimpleName(rig, 'rig name');
-      args = ['crew', 'add', crew, '--rig', rig];
-      timeout = 90000;
+    case 'rig': {
+      const sub = interaction.options.getSubcommand(true);
+      if (sub === 'list') {
+        args = ['rig', 'list'];
+      } else if (sub === 'add') {
+        const rig = interaction.options.getString('name', true).trim();
+        const repo = interaction.options.getString('repo', true).trim();
+        validateSimpleName(rig, 'rig name');
+        validateRepoUrl(repo);
+        args = ['rig', 'add', rig, repo];
+        timeout = 90000;
+      }
       break;
     }
 
-    case 'gt_mayor_status':
-      args = ['mayor', 'status'];
-      break;
-
-    case 'gt_mayor_start': {
-      const agent = (interaction.options.getString('agent') || '').trim();
-      args = ['mayor', 'start'];
-      if (agent) args.push('--agent', agent);
-      timeout = 90000;
+    case 'crew': {
+      const sub = interaction.options.getSubcommand(true);
+      if (sub === 'add') {
+        const crew = interaction.options.getString('name', true).trim();
+        const rig = interaction.options.getString('rig', true).trim();
+        validateSimpleName(crew, 'crew name');
+        validateSimpleName(rig, 'rig name');
+        args = ['crew', 'add', crew, '--rig', rig];
+        timeout = 90000;
+      }
       break;
     }
 
-    case 'gt_mayor_stop':
-      args = ['mayor', 'stop'];
+    case 'mayor': {
+      const sub = interaction.options.getSubcommand(true);
+      if (sub === 'status') {
+        args = ['mayor', 'status'];
+      } else if (sub === 'start') {
+        const agent = (interaction.options.getString('agent') || '').trim();
+        args = ['mayor', 'start'];
+        if (agent) args.push('--agent', agent);
+        timeout = 90000;
+      } else if (sub === 'stop') {
+        args = ['mayor', 'stop'];
+      }
       break;
+    }
 
-    case 'gt_agents':
+    case 'agents':
       args = ['agents'];
       break;
 
-    case 'gt_ready':
+    case 'ready':
       args = ['ready'];
       break;
 
-    case 'gt_trail':
+    case 'trail':
       args = ['trail'];
       break;
 
-    case 'gt_convoy_list':
-      args = ['convoy', 'list'];
-      break;
-
-    case 'gt_convoy_create': {
-      const title = interaction.options.getString('title', true).trim();
-      const rawIssues = interaction.options.getString('issues', true).trim();
-      const notify = interaction.options.getBoolean('notify') || false;
-      const human = interaction.options.getBoolean('human') || false;
-      const issues = parseIssueList(rawIssues);
-      if (!issues.length) throw new Error('Provide at least one bead/issue ID in `issues`.');
-      args = ['convoy', 'create', title, ...issues];
-      if (notify) args.push('--notify');
-      if (human) args.push('--human');
-      timeout = 90000;
+    case 'convoy': {
+      const sub = interaction.options.getSubcommand(true);
+      if (sub === 'list') {
+        args = ['convoy', 'list'];
+      } else if (sub === 'create') {
+        const title = interaction.options.getString('title', true).trim();
+        const rawIssues = interaction.options.getString('issues', true).trim();
+        const notify = interaction.options.getBoolean('notify') || false;
+        const human = interaction.options.getBoolean('human') || false;
+        const issues = parseIssueList(rawIssues);
+        if (!issues.length) throw new Error('Provide at least one bead/issue ID in `issues`.');
+        args = ['convoy', 'create', title, ...issues];
+        if (notify) args.push('--notify');
+        if (human) args.push('--human');
+        timeout = 90000;
+      }
       break;
     }
 
-    case 'gt_sling': {
-      const bead = interaction.options.getString('bead', true).trim();
+    case 'sling': {
+      const bead = interaction.options.getString('bread', true).trim();
       const rig = interaction.options.getString('rig', true).trim();
       const agent = (interaction.options.getString('agent') || '').trim();
       validateSimpleName(rig, 'rig name');
@@ -268,12 +287,12 @@ async function runGtInteraction(interaction) {
       break;
     }
 
-    case 'gt_up':
+    case 'up':
       args = ['up'];
       timeout = 120000;
       break;
 
-    case 'gt_down':
+    case 'down':
       args = ['down'];
       timeout = 120000;
       break;
@@ -317,7 +336,11 @@ async function main() {
       return;
     }
 
-    if (interaction.commandName.startsWith('gt_')) {
+    if (
+      [
+        'doctor', 'rig', 'crew', 'mayor', 'agents', 'ready', 'trail', 'convoy', 'sling', 'up', 'down',
+      ].includes(interaction.commandName)
+    ) {
       if (!requireAdmin(interaction)) return;
       await interaction.deferReply({ ephemeral: true });
       try {
