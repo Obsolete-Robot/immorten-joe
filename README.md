@@ -26,6 +26,7 @@ Discord bot service running under the `gastown` user.
 - `/trail`
 - `/convoy list`
 - `/convoy create title issues [notify] [human]`
+- `/bead create title [priority]`
 - `/sling bread rig [agent]`
 - `/up`
 - `/down`
@@ -43,6 +44,7 @@ Optional env:
 - `DISCORD_GUILD_ID` — if set, slash commands sync to one guild for faster updates
 - `GT_TOWN_ROOT` — Gastown workspace root (default: `/home/gastown/gt`)
 - `GT_BIN` — path to `gt` binary (default: `/home/gastown/.local/bin/gt`)
+- `BD_BIN` — path to `bd` binary (default: `/home/gastown/.local/bin/bd`)
 
 ## Run locally
 

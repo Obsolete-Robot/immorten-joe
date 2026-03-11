@@ -19,6 +19,7 @@ const ADMIN_IDS = (process.env.BOT_ADMIN_IDS || DEFAULT_ADMIN)
 
 const GT_ROOT = process.env.GT_TOWN_ROOT || '/home/gastown/gt';
 const GT_BIN = process.env.GT_BIN || '/home/gastown/.local/bin/gt';
+const BD_BIN = process.env.BD_BIN || '/home/gastown/.local/bin/bd';
 
 function tokenFromSources() {
   if (process.env.DISCORD_BOT_TOKEN && process.env.DISCORD_BOT_TOKEN.trim()) {
@@ -67,6 +68,10 @@ function runCommand(cmd, args, options = {}) {
 
 function runGt(args, timeoutMs = 30000) {
   return runCommand(GT_BIN, args, { timeoutMs, cwd: GT_ROOT });
+}
+
+function runBd(args, timeoutMs = 30000) {
+  return runCommand(BD_BIN, args, { timeoutMs, cwd: GT_ROOT });
 }
 
 function formatAsCodeBlock(title, text) {
@@ -164,6 +169,25 @@ async function syncCommands(token, clientId, guildId) {
           .addBooleanOption((o) => o.setName('human').setDescription('Pass --human').setRequired(false)),
       ),
 
+
+    new SlashCommandBuilder()
+      .setName('bead')
+      .setDescription('Bead management (admin only)')
+      .addSubcommand((s) =>
+        s
+          .setName('create')
+          .setDescription('Create a new bead/issue')
+          .addStringOption((o) => o.setName('title').setDescription('Issue title').setRequired(true))
+          .addIntegerOption((o) =>
+            o
+              .setName('priority')
+              .setDescription('Priority (0 highest, 3 lowest, default 2)')
+              .setRequired(false)
+              .setMinValue(0)
+              .setMaxValue(3),
+          ),
+      ),
+
     new SlashCommandBuilder()
       .setName('sling')
       .setDescription('Assign a bead to a rig/agent (admin only)')
@@ -190,6 +214,7 @@ async function runGtInteraction(interaction) {
   const name = interaction.commandName;
   let args = [];
   let timeout = 45000;
+  let runner = 'gt';
 
   switch (name) {
     case 'doctor': {
@@ -276,6 +301,19 @@ async function runGtInteraction(interaction) {
       break;
     }
 
+
+    case 'bead': {
+      const sub = interaction.options.getSubcommand(true);
+      if (sub === 'create') {
+        const title = interaction.options.getString('title', true).trim();
+        const priority = interaction.options.getInteger('priority') ?? 2;
+        runner = 'bd';
+        args = ['create', title, '-p', String(priority)];
+        timeout = 60000;
+      }
+      break;
+    }
+
     case 'sling': {
       const bead = interaction.options.getString('bread', true).trim();
       const rig = interaction.options.getString('rig', true).trim();
@@ -301,8 +339,8 @@ async function runGtInteraction(interaction) {
       throw new Error(`Unknown gt command: ${name}`);
   }
 
-  const output = await runGt(args, timeout);
-  return { args, output };
+  const output = runner === 'bd' ? await runBd(args, timeout) : await runGt(args, timeout);
+  return { runner, args, output };
 }
 
 async function main() {
@@ -338,15 +376,15 @@ async function main() {
 
     if (
       [
-        'doctor', 'rig', 'crew', 'mayor', 'agents', 'ready', 'trail', 'convoy', 'sling', 'up', 'down',
+        'doctor', 'rig', 'crew', 'mayor', 'agents', 'ready', 'trail', 'convoy', 'bead', 'sling', 'up', 'down',
       ].includes(interaction.commandName)
     ) {
       if (!requireAdmin(interaction)) return;
       await interaction.deferReply({ ephemeral: true });
       try {
-        const { args, output } = await runGtInteraction(interaction);
+        const { runner, args, output } = await runGtInteraction(interaction);
         await interaction.editReply({
-          content: formatAsCodeBlock(`gt ${args.join(' ')}`, output),
+          content: formatAsCodeBlock(`${runner} ${args.join(' ')}`, output),
         });
       } catch (err) {
         await interaction.editReply({ content: `❌ gt command failed: ${err.message}` });
