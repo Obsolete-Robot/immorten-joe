@@ -74,11 +74,37 @@ function runBd(args, timeoutMs = 30000) {
   return runCommand(BD_BIN, args, { timeoutMs, cwd: GT_ROOT });
 }
 
-function formatAsCodeBlock(title, text) {
+function chunkText(text, chunkSize = 1700) {
+  const chunks = [];
+  for (let i = 0; i < text.length; i += chunkSize) {
+    chunks.push(text.slice(i, i + chunkSize));
+  }
+  return chunks.length ? chunks : ['(no output)'];
+}
+
+async function sendChunkedCodeReply(interaction, title, text) {
   const content = (text || '(no output)').replace(/```/g, '```\u200b');
-  const max = 1800;
-  const clipped = content.length > max ? `${content.slice(0, max)}\n…(truncated)` : content;
-  return `**${title}**\n\`\`\`\n${clipped}\n\`\`\``;
+  const rawChunks = chunkText(content, 1700);
+  const maxChunks = 8;
+  const chunks = rawChunks.slice(0, maxChunks);
+
+  if (rawChunks.length > maxChunks) {
+    chunks[maxChunks - 1] = `${chunks[maxChunks - 1]}\n…(truncated)`;
+  }
+
+  for (let i = 0; i < chunks.length; i += 1) {
+    const label = chunks.length > 1 ? `${title} (part ${i + 1}/${chunks.length})` : title;
+    const payload = {
+      content: `**${label}**\n\`\`\`\n${chunks[i]}\n\`\`\``,
+      ephemeral: true,
+    };
+
+    if (i === 0) {
+      await interaction.editReply(payload);
+    } else {
+      await interaction.followUp(payload);
+    }
+  }
 }
 
 function validateSimpleName(value, label) {
@@ -383,9 +409,7 @@ async function main() {
       await interaction.deferReply({ ephemeral: true });
       try {
         const { runner, args, output } = await runGtInteraction(interaction);
-        await interaction.editReply({
-          content: formatAsCodeBlock(`${runner} ${args.join(' ')}`, output),
-        });
+        await sendChunkedCodeReply(interaction, `${runner} ${args.join(' ')}`, output);
       } catch (err) {
         await interaction.editReply({ content: `❌ gt command failed: ${err.message}` });
       }
@@ -397,7 +421,7 @@ async function main() {
       await interaction.deferReply({ ephemeral: true });
       try {
         const output = await runCommand('sudo', ['-n', '/usr/bin/systemctl', 'status', 'immorten-joe.service', '--no-pager']);
-        await interaction.editReply({ content: formatAsCodeBlock('immorten-joe.service status', output) });
+        await sendChunkedCodeReply(interaction, 'immorten-joe.service status', output);
       } catch (err) {
         await interaction.editReply({ content: `❌ Failed to read status: ${err.message}` });
       }
@@ -409,7 +433,7 @@ async function main() {
       await interaction.deferReply({ ephemeral: true });
       try {
         const output = await runCommand('sudo', ['-n', '/usr/bin/journalctl', '-u', 'immorten-joe', '-n', '80', '--no-pager']);
-        await interaction.editReply({ content: formatAsCodeBlock('immorten-joe recent logs', output) });
+        await sendChunkedCodeReply(interaction, 'immorten-joe recent logs', output);
       } catch (err) {
         await interaction.editReply({ content: `❌ Failed to read logs: ${err.message}` });
       }
